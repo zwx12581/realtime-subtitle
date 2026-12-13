@@ -1,0 +1,50 @@
+[
+  {
+    "lang": "en",
+    "text": "We need to leave this city before sunrise, or they will find us.",
+    "file": "tests/sample_en.mp3",
+    "source": "Google Translate TTS synthetic",
+    "detected": "en",
+    "lang_prob": 0.996,
+    "transcript": "We need to leave this city before sunrise or they will find us.",
+    "zh": "[translate failed: HTTP Error 429: Too Many Requests]",
+    "asr_seconds": 12.23,
+    "translate_seconds": 1.4
+  },
+  {
+    "lang": "ja",
+    "text": "明日の朝までにこの町を出なければ、彼らに見つかってしまう。",
+    "file": "tests/sample_ja.mp3",
+    "source": "Google Translate TTS synthetic",
+    "detected": "ja",
+    "lang_prob": 0.989,
+    "transcript": "明日の朝までにこの街を出なければ彼らに見つかってしまう",
+    "zh": "[translate failed: HTTP Error 429: Too Many Requests]",
+    "asr_seconds": 11.33,
+    "translate_seconds": 1.02
+  },
+  {
+    "lang": "ko",
+    "text": "해가 뜨기 전에 이 도시를 떠나야 해요. 그렇지 않으면 그들이 우리를 찾을 거예요.",
+    "file": "tests/sample_ko.mp3",
+    "source": "Google Translate TTS synthetic",
+    "detected": "ko",
+    "lang_prob": 0.985,
+    "transcript": "해가 뜨기 전에 이 도시를 떠나야 해요. 그렇지 않으면 그들이 우리를 찾을 거예요.",
+    "zh": "[translate failed: HTTP Error 429: Too Many Requests]",
+    "asr_seconds": 11.36,
+    "translate_seconds": 1.18
+  },
+  {
+    "lang": "ru",
+    "text": "Мы должны покинуть этот город до рассвета, иначе они нас найдут.",
+    "file": "tests/sample_ru.mp3",
+    "source": "Google Translate TTS synthetic",
+    "detected": "ru",
+    "lang_prob": 0.993,
+    "transcript": "Мы должны покинуть этот город до рассвета, иначе они нас найдут.",
+    "zh": "[translate failed: HTTP Error 429: Too Many Requests]",
+    "asr_seconds": 11.31,
+    "translate_seconds": 1.01
+  }
+]

@@ -1,0 +1,26 @@
+[
+  {
+    "lang": "en",
+    "text": "We need to leave this city before sunrise, or they will find us.",
+    "file": "tests/sample_en.mp3",
+    "source": "Google Translate TTS synthetic"
+  },
+  {
+    "lang": "ja",
+    "text": "明日の朝までにこの町を出なければ、彼らに見つかってしまう。",
+    "file": "tests/sample_ja.mp3",
+    "source": "Google Translate TTS synthetic"
+  },
+  {
+    "lang": "ko",
+    "text": "해가 뜨기 전에 이 도시를 떠나야 해요. 그렇지 않으면 그들이 우리를 찾을 거예요.",
+    "file": "tests/sample_ko.mp3",
+    "source": "Google Translate TTS synthetic"
+  },
+  {
+    "lang": "ru",
+    "text": "Мы должны покинуть этот город до рассвета, иначе они нас найдут.",
+    "file": "tests/sample_ru.mp3",
+    "source": "Google Translate TTS synthetic"
+  }
+]

@@ -1,0 +1,7 @@
+# Windows 运行时依赖（打包时已内置，用户不用装）
+numpy
+pyaudiowpatch>=0.2.12
+# 外部程序（打包内置）：whisper.cpp（whisper/）、llama.cpp Vulkan（llama/）、ffmpeg.exe
+sherpa-onnx==2.0.4  # SenseVoice 识别（v0.5，含 sherpa-onnx-core DLL）
+winsdk==1.0.0b10  # SMTC 系统媒体会话读播放进度（v1.0）
+soundcard==0.4.6  # WASAPI loopback 备用抓取后端（v1.2.2，含 cffi）
