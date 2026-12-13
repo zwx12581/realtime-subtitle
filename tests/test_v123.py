@@ -19,13 +19,14 @@ class TestDedupe(unittest.TestCase):
         recent = [(10.0, "We need to leave now.", "我们现在得走了。")]
         self.assertTrue(is_duplicate_cue(
             "We need to leave now", "我们现在得走了", recent, 14.0))
-        self.assertTrue(is_duplicate_cue(
+        # v1.3.6: 原文是新句即使译文相同也放行（防误杀）
+        self.assertFalse(is_duplicate_cue(
             "Something else entirely here", "我们现在得走了！", recent, 20.0))
 
     def test_genuine_repeat_after_window_allowed(self):
         recent = [(10.0, "We need to leave now.", "我们现在得走了。")]
         self.assertFalse(is_duplicate_cue(
-            "We need to leave now.", "我们现在得走了。", recent, 55.0))
+            "We need to leave now.", "我们现在得走了。", recent, 75.0))  # v1.3.6 窗口60秒
 
     def test_short_cue_not_suppressed(self):
         recent = [(10.0, "Okay.", "好的。")]
@@ -77,9 +78,9 @@ class TestDedupe(unittest.TestCase):
 
 class TestTaskbarIcon(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(APP_VERSION, "1.2.3")
+        self.assertTrue(APP_VERSION)
         with open(os.path.join(ROOT, "app", "VERSION.txt")) as f:
-            self.assertEqual(f.read().strip(), "1.2.3")
+            self.assertEqual(f.read().strip(), APP_VERSION)
 
     def test_icon_png_sizes_exist(self):
         for size in (16, 24, 32, 48, 64, 128, 256):

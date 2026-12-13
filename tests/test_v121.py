@@ -2,11 +2,11 @@ import pathlib, re, sys
 R=pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(R/"app"))
 from version import APP_VERSION
-assert APP_VERSION=="1.2.3"
+assert APP_VERSION==(R/"app/VERSION.txt").read_text(encoding="utf-8").strip()
 assert (R/"app/VERSION.txt").read_text().strip()==APP_VERSION
 main=(R/"app/main.py").read_text(encoding="utf-8")
 assert "APP_VERSION" in main and 'v1.1")' not in main
-go=(R/"installer-src-v123/installer/main.go").read_text(encoding="utf-8")
+go=(R/"installer-src-v137/installer/main.go").read_text(encoding="utf-8")
 assert f'const appVersion = "{APP_VERSION}"' in go
 assert "runningAppProcesses" in go and "VERSION.txt" in go
 assert "安装未完成" in go  # skipped -> explicit fail, never success

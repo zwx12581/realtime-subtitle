@@ -90,6 +90,7 @@ class TestPipeline(unittest.TestCase):
             time.sleep(0.3)
             self.assertIn(("你好世界", True), overlay.shows)
             sess._on_segment(audio, 0)
+            time.sleep(0.4)  # v1.3.4 停止作废在途任务，等定稿显示后再停
             sess.stop()
             path, msg = sess.finish_save()
             self.assertEqual(overlay.shows[-1], ("你好世界", False))
@@ -99,14 +100,15 @@ class TestPipeline(unittest.TestCase):
             self.assertEqual(len(sess.latencies), 1)
             # 临时翻译不记上下文，定稿记；v1.1短句模式定稿带前3句、
             # 临时带前2句上下文，保证短句前后逻辑连贯
-            self.assertIn(("hello world", 2, False), tr.calls)
-            self.assertIn(("hello world", 3, True), tr.calls)
+            self.assertIn(("hello world", 1, False), tr.calls)  # v1.3.2 上下文瘦身
+            self.assertIn(("hello world", 1, True), tr.calls)
 
     def test_stale_partial_dropped_after_final(self):
         sess, overlay, tr, _ = self._session()
         audio = np.ones(SR, dtype=np.float32) * 0.1
         sess._on_segment(audio, 0)
         sess._on_partial(audio, 0)     # 定稿后同句临时应丢弃
+        time.sleep(0.4)
         sess.stop()
         sess.finish_save()
         self.assertEqual(overlay.shows, [("你好世界", False)])

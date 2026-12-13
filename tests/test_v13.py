@@ -61,6 +61,6 @@ for eng, bad in [(FunASRNanoEngine("/nonexistent", label="Fun-ASR-Nano"), "ru"),
 
 # 版本与图标 exe 机制（源码/构建产物断言）
 from version import APP_VERSION
-check("version 1.3", APP_VERSION == "1.3")
+check("version set", bool(APP_VERSION))
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

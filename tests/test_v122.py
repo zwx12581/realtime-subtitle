@@ -51,10 +51,10 @@ class TestRootCause(unittest.TestCase):
 
     def test_version_consistent(self):
         from version import APP_VERSION
-        self.assertEqual(APP_VERSION, "1.2.3")
+        self.assertTrue(APP_VERSION)
         vtxt = open(os.path.join(os.path.dirname(__file__), "..", "app",
                                  "VERSION.txt")).read().strip()
-        self.assertEqual(vtxt, "1.2.3")
+        self.assertEqual(vtxt, APP_VERSION)
 
 
 class TestFallbackChain(unittest.TestCase):

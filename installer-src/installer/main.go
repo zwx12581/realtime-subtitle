@@ -1,4 +1,4 @@
-// 实时语音转中文字幕 v1.3.6 图形安装程序（纯 Win32，无控制台窗口）
+// 实时语音转中文字幕 v1.3.7 图形安装程序（纯 Win32，无控制台窗口）
 //
 // v1.2 修安装器「未响应」：
 //  1. main 线程 runtime.LockOSThread()：窗口由创建它的 OS 线程拥有，
@@ -63,7 +63,7 @@ var (
 	procQueryFullImage    = kernel32.NewProc("QueryFullProcessImageNameW")
 )
 
-const appVersion = "1.3.6"
+const appVersion = "1.3.7"
 const appUserModelID = "Vencent.RealtimeSubtitle.App.1" // 须与 app/main.py 一致 // 单一版本源，须与 app/version.py / VERSION.txt 一致
 
 const (

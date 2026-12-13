@@ -26,10 +26,17 @@ _PUNCT_ONLY_RE = re.compile(
     r"^[\s，。！？.!?；;：:、…·\-—~～\"'“”‘’()（）\[\]【】<>《》/\\|]+$")
 
 
-def clean_asr_text(text):
-    """清掉识别结果里的静音/噪声/事件标记；纯标记或纯标点返回空串。"""
+def clean_asr_text(text, language=None):
+    """清掉识别结果里的静音/噪声/事件标记；纯标记或纯标点返回空串。
+
+    v1.3.7：SenseVoice 日/中文输出词间带空格（实测「明日 の 朝」），
+    影响原文对照与去重；日/中/粤去掉 CJK 字符间空格，韩/英保留。"""
     t = _MARKER_RE.sub(" ", text or "")
     t = re.sub(r"\s+", " ", t).strip(" ，、")
+    if language in ("ja", "zh", "yue") or (
+            language in (None, "auto") and re.search(r"[\u3040-\u30ff]", t)):
+        t = re.sub(r"(?<=[\u3040-\u30ff\u4e00-\u9fff])\s+(?=[\u3040-\u30ff\u4e00-\u9fff])", "", t)
+        t = re.sub(r"\s+([，。！？、])", r"\1", t)
     if not t or _PUNCT_ONLY_RE.match(t):
         return ""
     return t
@@ -126,7 +133,7 @@ class WhisperServer:
             d = json.load(r)
         text = (d.get("text") or "").strip()
         lang = language or d.get("language") or "auto"
-        return clean_asr_text(text), lang
+        return clean_asr_text(text, lang), lang
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -246,7 +253,7 @@ class SenseVoiceEngine:
         for tag in ("<|zh|>", "<|en|>", "<|ja|>", "<|ko|>", "<|yue|>",
                     "<|nospeech|>", "<|withitn|>", "<|woitn|>"):
             text = text.replace(tag, "")
-        return clean_asr_text(text), lang
+        return clean_asr_text(text, lang), lang
 
     def stop(self):
         self._rec = None
@@ -375,7 +382,7 @@ class _SherpaEngine:
         stream.accept_waveform(16000, np.asarray(audio_f32_16k, dtype=np.float32))
         self._rec.decode_stream(stream)
         text = (stream.result.text or "").strip()
-        return clean_asr_text(text), language or "auto"
+        return clean_asr_text(text, language), language or "auto"
 
     def stop(self):
         self._rec = None
