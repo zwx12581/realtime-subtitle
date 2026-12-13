@@ -121,3 +121,7 @@ python app/main.py
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。
+
+## 联系作者
+
+如有使用问题请与作者联系，获取帮助：请在 GitHub 仓库的 Issues 页面提问。
