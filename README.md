@@ -46,7 +46,7 @@ Windows 桌面软件：把电脑正在播放的英/日/韩/俄等外语语音，
 
 ## 快速开始
 
-Releases 安装包暂未发布，目前从源码运行（Windows，Python 3.12）：
+Windows 安装包在 [Releases](https://github.com/zwx12581/realtime-subtitle/releases) 页下载（当前安装包为 v1.3.6，分 8 卷，合并方法与校验值见该 Release 说明；源码已更新到 v1.3.7，安装包待更新）。也可以从源码运行（Windows，Python 3.12）：
 
 ```bat
 pip install -r app/requirements.txt
