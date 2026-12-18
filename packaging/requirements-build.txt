@@ -1,0 +1,9 @@
+# 单文件 exe 构建依赖（全部锁版本，防杀软误报随版本漂移；升级须整表复测）
+# 运行时依赖与 app/requirements.txt 对齐，此处为构建机精确版本
+pyinstaller==6.11.1
+pillow==11.0.0
+numpy==1.26.4
+pyaudiowpatch==0.2.12
+sherpa-onnx==2.0.4
+winsdk==1.0.0b10
+soundcard==0.4.6

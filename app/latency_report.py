@@ -18,7 +18,10 @@ import statistics
 import threading
 from datetime import datetime
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+try:
+    from config import APP_DIR  # 单文件 exe 时为 exe 目录（v1.4.0）
+except Exception:
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_RECORDS_PATH = os.path.join(APP_DIR, "latency_records.json")
 
 # 汇总统计的指标：(字段, 显示名, 单位, 小数位)

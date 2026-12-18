@@ -148,9 +148,16 @@ class CaptureManager:
                  pa_factory=None, poll_interval=POLL_INTERVAL_S, on_switch=None,
                  diag=None, probe_after_s=8.0, probe_each_s=4.0,
                  signal_threshold=0.001, probe_enabled=None,
-                 soundcard_factory=None, clock=None):
+                 soundcard_factory=None, clock=None, process_exe="",
+                 process_capture_factory=None, process_lister=None):
         self.callback = callback
         self.selection = selection or FOLLOW_DEFAULT
+        # v1.4.0 单应用采集：process_exe 非空时只抓该应用声音，
+        # 失败自动降级全系统回环并明示（不静默抓错）
+        self.process_exe = process_exe or ""
+        self.process_capture_factory = process_capture_factory
+        self.process_lister = process_lister
+        self._process_capture = None
         self.status = status or (lambda s: None)
         self.on_switch = on_switch or (lambda name: None)
         self.diag = diag or (lambda s: None)
@@ -202,10 +209,58 @@ class CaptureManager:
                 f"帧={self.frames} 各设备最大电平[{lv}]")
 
     def start(self):
+        if self.process_exe and self._open_process_capture():
+            self._watcher = threading.Thread(target=self._watch, daemon=True)
+            self._watcher.start()
+            return self.current_name
         self._open_initial()
         self._watcher = threading.Thread(target=self._watch, daemon=True)
         self._watcher.start()
         return self.current_name
+
+    def _open_process_capture(self):
+        """尝试单应用进程回环；成功 True，失败明示并返回 False 降级。"""
+        try:
+            from process_capture import (ProcessLoopbackCapture,
+                                         list_window_processes,
+                                         pick_process)
+            lister = self.process_lister or list_window_processes
+            target = pick_process(lister(), self.process_exe)
+            if target is None:
+                self.status(f"⚠ 没找到正在运行的应用「{self.process_exe}」，"
+                            "已改抓全系统声音；打开该应用后重启字幕即可只抓它")
+                self._log(f"单应用采集目标未运行 exe={self.process_exe}")
+                return False
+
+            def _cb(mono):
+                self.frames += 1
+                if len(mono):
+                    rms = float(np.sqrt(np.mean(mono ** 2)))
+                    self.level = max(rms, self.level * 0.7)
+                    self.max_level = max(self.max_level, rms)
+                    self.last_audio_at = self.clock()
+                self.callback(mono)
+
+            factory = self.process_capture_factory or ProcessLoopbackCapture
+            cap = factory(target["pid"], _cb, status=self.status,
+                          diag=self.diag)
+            cap.start()
+            self._process_capture = cap
+            self.backend = "process"
+            self.current_name = (f"{target['exe']}"
+                                 + (f"（{target['title']}）"
+                                    if target.get("title") else ""))
+            self.opened_at = self.clock()
+            self._log(f"单应用采集启动 exe={target['exe']} "
+                      f"pid={target['pid']}")
+            self.status(f"只抓应用「{self.current_name}」的声音，"
+                        "其他应用和系统提示音不进字幕")
+            return True
+        except Exception as e:
+            self.status(f"⚠ 单应用采集不可用（{e}），已改抓全系统声音")
+            self._log(f"单应用采集失败降级 exe={self.process_exe}：{e!r}")
+            self._process_capture = None
+            return False
 
     def _ordered_candidates(self, devices):
         target, warn = resolve_device(self.selection, devices)
@@ -382,6 +437,12 @@ class CaptureManager:
 
     def _close_stream(self):
         self._sc_stop.set()
+        if self._process_capture is not None:
+            try:
+                self._process_capture.stop()
+            except Exception:
+                pass
+            self._process_capture = None
         if self.stream:
             try:
                 self.stream.stop_stream(); self.stream.close()
@@ -427,8 +488,8 @@ class CaptureManager:
 
     def poll_once(self):
         """检查一次：设备跟随切换 + 无声自动试抓。返回是否切换。"""
-        if self.backend == "soundcard":
-            return False  # 备用后端不做热切换（重启会话重新选）
+        if self.backend in ("soundcard", "process"):
+            return False  # 备用/单应用后端不做热切换（重启会话重新选）
         pa = self.pa_factory()
         try:
             devices = list_render_devices(pa)
@@ -762,7 +823,9 @@ class RealtimeSession:
                  end_silence_s=END_SILENCE_S, fast_context=True,
                  saver=None, pause_link=True, short_mode=True,
                  chunk_max_s=4.0, diag=None, latency_recorder=None,
-                 asr_model_label="?", translation_cfg=None):
+                 asr_model_label="?", translation_cfg=None,
+                 audio_process="", semantic_commit=True,
+                 ja_furigana=False):
         self.asr = asr
         self.translator = translator
         self.overlay = overlay
@@ -811,6 +874,17 @@ class RealtimeSession:
         self.last_display_at = None  # v1.3.5 悬浮窗心跳：最后显示时刻
         self.max_asr_queue = 3       # 识别队列上限（定稿），超限丢最旧临时
         self.max_tr_queue = 2        # 翻译队列上限，临时绝不堵定稿
+        # v1.4.0 语义定稿 + 防闪烁修订 + 单应用采集 + 振假名
+        self.audio_process = audio_process or ""
+        self.semantic_commit = bool(semantic_commit)
+        self.ja_furigana = bool(ja_furigana)
+        from cue_commit import CueStore, SemanticCommitter
+        self._committer = SemanticCommitter()
+        self._cue_store = CueStore()
+        self._cue_revisions = {}     # cue_id -> 下一修订号
+        self._max_shown_order = (-1, -1)  # 已显示最大段序 (seg, sub)
+        self._commit_sub = {}        # seg_id -> 已语义定稿句数
+        self.committed_early = 0     # 语义提前定稿计数（诊断）
 
     # ---- 入队 ----
     def _next_seq(self):
@@ -872,7 +946,8 @@ class RealtimeSession:
             self.segmenter.feed, selection=self.audio_device,
             status=self.status, diag=self.diag,
             probe_enabled=lambda: not self.gate.paused,
-            on_switch=lambda name: self.segmenter.reset())
+            on_switch=lambda name: self.segmenter.reset(),
+            process_exe=self.audio_process)
         name = self.capture.start()
         self.stream = self.capture
         try:
@@ -1123,6 +1198,32 @@ class RealtimeSession:
         except Exception:
             pass
 
+    # ---- v1.4.0 防闪烁原位修订 ----
+    def _next_revision(self, cue_id):
+        rev = self._cue_revisions.get(cue_id, 0) + 1
+        self._cue_revisions[cue_id] = rev
+        return rev
+
+    def _display_src(self, src, lang):
+        """原文显示文本：日语+振假名开关时加读音标注（只改显示）。"""
+        if self.ja_furigana and (lang == "ja" or
+                                 (not lang and self.language == "ja")):
+            try:
+                from furigana import add_furigana
+                return add_furigana(src, enabled=True)
+            except Exception:
+                return src
+        return src
+
+    def _show_overlay(self, zh, src, lang, interim, cue_id, revision):
+        try:
+            self.overlay.show(zh, self._display_src(src, lang),
+                              src_lang=lang, interim=interim,
+                              cue_id=cue_id, revision=revision)
+        except TypeError:
+            self.overlay.show(zh, self._display_src(src, lang),
+                              src_lang=lang, interim=interim)
+
     # ---- 工作线程 ----
     def _asr_worker(self):
         while True:
@@ -1183,7 +1284,37 @@ class RealtimeSession:
             text = cleaned
             if job.get("gen", 0) != self._gen:
                 continue  # 识别途中已停止，结果作废
-            job["text"], job["lang"] = text, lang
+            job["lang"] = lang
+            # v1.4.0 语义定稿：临时快照里句末连续两次一致且后面已有
+            # 下一句的句子，立即作为定稿句送翻译，不等静音切句；
+            # 已定稿前缀从后续临时/整句定稿文本里剥掉防重复。
+            if self.semantic_commit and job["partial"]:
+                for sentence in self._committer.feed(job["seg_id"], text):
+                    sub = self._commit_sub.get(job["seg_id"], 0)
+                    self._commit_sub[job["seg_id"]] = sub + 1
+                    self.committed_early += 1
+                    cjob = dict(job)
+                    cjob.update(partial=False, committed=True, sub=sub,
+                                text=sentence,
+                                tr_enqueue_wall=time.time())
+                    self.tr_jobs.put(cjob)
+                    self._log_cue(cjob, note="语义定稿(不等静音)")
+                from cue_commit import strip_committed_prefix
+                text = strip_committed_prefix(
+                    text, self._committer.committed_prefix_norm())
+                if not normalize_text(text):
+                    continue  # 整段都已定稿，无剩余临时内容
+            elif self.semantic_commit and not job["partial"]:
+                # 整句定稿：剥掉已语义定稿前缀，只译剩余部分
+                if self._committer.seg_id == job["seg_id"]:
+                    from cue_commit import strip_committed_prefix
+                    text = strip_committed_prefix(
+                        text, self._committer.committed_prefix_norm())
+                job["sub"] = self._commit_sub.get(job["seg_id"], 0)
+                if not normalize_text(text):
+                    continue  # 全部句子已提前定稿
+            job.setdefault("sub", 0)
+            job["text"] = text
             if job["partial"] and job["seg_id"] <= self._latest_seg:
                 self.dropped_interim += 1
                 continue
@@ -1210,9 +1341,11 @@ class RealtimeSession:
             if job["partial"] and (
                     time.time() - self._last_interim_tr_at < 2.0
                     or self.tr_jobs.qsize() > 0):
-                if job["seg_id"] > self._max_shown_seg:
-                    self.overlay.show(job["text"][-40:], "",
-                                      src_lang=job["lang"], interim=True)
+                if job["seg_id"] >= self._max_shown_seg:
+                    cue_id = f"{job['seg_id']}:interim"
+                    self._show_overlay(
+                        job["text"][-40:], "", job["lang"], True,
+                        cue_id, self._next_revision(cue_id))
                 self.dropped_interim += 1
                 continue
             self._wait_if_paused()  # v1.1 暂停冻结翻译/出字幕（任务保留）
@@ -1242,9 +1375,8 @@ class RealtimeSession:
                 self._last_interim_tr_at = time.time()
             self._log_cue(job, tr_ms=tr_ms)
             if job["partial"]:
-                if job["seg_id"] <= self._latest_seg or \
-                        job["seg_id"] in self._shown_final_segs:
-                    continue  # 定稿已出，不再用临时字幕覆盖
+                if job["seg_id"] <= self._latest_seg:
+                    continue  # 整段定稿已出，不再用临时字幕覆盖
                 interim_zh = zh[-40:] if self.short_mode and len(zh) > 40 else zh
                 if self._last_interim and \
                         text_similarity(interim_zh, self._last_interim[1]) >= 0.92:
@@ -1253,31 +1385,42 @@ class RealtimeSession:
                                     self._recent_finals, job["start_s"]):
                     continue
                 self._last_interim = (job["seg_id"], interim_zh)
-                self.overlay.show(interim_zh, job["text"][-80:],
-                                  src_lang=job["lang"], interim=True)
+                cue_id = f"{job['seg_id']}:interim"
+                rev = self._next_revision(cue_id)
+                accepted, _kind = self._cue_store.accept(
+                    cue_id, rev, interim_zh,
+                    order=(job["seg_id"], 10 ** 6))
+                if accepted:  # 迟到/过期修订拒绝，防闪烁回跳
+                    self._show_overlay(interim_zh, job["text"][-80:],
+                                       job["lang"], True, cue_id, rev)
             else:
-                if job["seg_id"] in self._shown_final_segs or \
-                        job["seg_id"] < self._max_shown_seg:
+                # v1.4.0 段序 (seg_id, sub)：语义定稿句 sub 递增，
+                # 同段后续句不被误判过期；更旧段序晚到一律拒绝
+                order = (job["seg_id"], job.get("sub", 0))
+                if order in self._shown_final_segs or \
+                        job["seg_id"] < self._max_shown_seg or \
+                        order < self._max_shown_order:
                     self._record_cue(job, zh=zh, tr_ms=tr_ms,
                                      displayed=False,
                                      reason="stale-skipped")
-                    continue  # 旧seg定稿晚到：绝不覆盖更新的字幕
+                    continue  # 旧段定稿晚到：绝不覆盖更新的字幕
+                self._max_shown_order = max(self._max_shown_order, order)
                 self._max_shown_seg = max(self._max_shown_seg, job["seg_id"])
                 if is_duplicate_cue(job["text"], zh, self._recent_finals,
                                     job["start_s"]):
-                    self._shown_final_segs.add(job["seg_id"])
+                    self._shown_final_segs.add(order)
                     self._record_cue(job, zh=zh, tr_ms=tr_ms,
                                      displayed=False, reason="deduped")
                     continue
                 if not (zh or "").strip():
                     # 空翻译不刷空白字幕（闪断来源之一），记录原因
-                    self._shown_final_segs.add(job["seg_id"])
+                    self._shown_final_segs.add(order)
                     self._record_cue(job, zh=zh, tr_ms=tr_ms,
                                      displayed=False,
                                      reason="empty-translation",
                                      translation_empty=True)
                     continue
-                self._shown_final_segs.add(job["seg_id"])
+                self._shown_final_segs.add(order)
                 self._recent_finals.append((job["start_s"], job["text"], zh))
                 self._recent_finals = self._recent_finals[-30:]
                 self._last_interim = None
@@ -1288,13 +1431,30 @@ class RealtimeSession:
                                      job["start_s"], job["end_s"])
                 else:
                     cues = [(job["start_s"], job["end_s"], job["text"], zh)]
+                cue_id = f"{job['seg_id']}:{job.get('sub', 0)}"
+                rev = self._next_revision(cue_id)
+                accepted, _kind = self._cue_store.accept(
+                    cue_id, rev, zh, order=order, final=True)
+                if not accepted:
+                    self._record_cue(job, zh=zh, tr_ms=tr_ms,
+                                     displayed=False,
+                                     reason="stale-skipped")
+                    continue
+                self._cue_store.prune_before(order)
                 show_chunks = getattr(self.overlay, "show_chunks", None)
                 if show_chunks and len(cues) > 1:
-                    show_chunks([(c[3], c[2]) for c in cues],
-                                src_lang=job["lang"])
+                    try:
+                        show_chunks(
+                            [(c[3], self._display_src(c[2], job["lang"]))
+                             for c in cues],
+                            src_lang=job["lang"], cue_id=cue_id,
+                            revision=rev)
+                    except TypeError:
+                        show_chunks([(c[3], c[2]) for c in cues],
+                                    src_lang=job["lang"])
                 else:
-                    self.overlay.show(cues[0][3], cues[0][2],
-                                      src_lang=job["lang"])
+                    self._show_overlay(cues[0][3], cues[0][2], job["lang"],
+                                       False, cue_id, rev)
                 self.latencies.append((job.get("asr_ms", 0), tr_ms))
                 lag_ms = int((time.time() - job["end_wall"]) * 1000)
                 a_depth, t_depth = self._queue_depths()

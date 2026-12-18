@@ -5,3 +5,4 @@ pyaudiowpatch>=0.2.12
 sherpa-onnx==2.0.4  # SenseVoice 识别（v0.5，含 sherpa-onnx-core DLL）
 winsdk==1.0.0b10  # SMTC 系统媒体会话读播放进度（v1.0）
 soundcard==0.4.6  # WASAPI loopback 备用抓取后端（v1.2.2，含 cffi）
+# 可选：pykakasi（日语振假名完整读音；不装则用内置常用词表标注）

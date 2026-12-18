@@ -13,7 +13,7 @@
 """
 import json, os, subprocess, time, urllib.request, urllib.error
 
-from config import APP_DIR, resolve_llm_model, file_ok
+from config import APP_DIR, bundled_path, resolve_llm_model, file_ok
 
 LANG_NAMES = {"en": "英语", "ja": "日语", "ko": "韩语", "ru": "俄语",
               "zh": "中文", "auto": "外语"}
@@ -237,9 +237,9 @@ class LlamaServer:
     def ensure(self):
         if self.proc and self.proc.poll() is None:
             return
-        exe = os.path.join(APP_DIR, "llama", "llama-server.exe")
+        exe = bundled_path("llama", "llama-server.exe")
         if not os.path.exists(exe):
-            exe = os.path.join(APP_DIR, "llama", "llama-server")  # Linux 调试
+            exe = bundled_path("llama", "llama-server")  # Linux 调试
         cmd = [exe, "-m", self.model_path, "--host", "127.0.0.1",
                "--port", str(self.PORT), "-ngl", "99", "-c", "4096",
                "--parallel", "1"]

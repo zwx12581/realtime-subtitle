@@ -45,6 +45,8 @@ class SubtitleOverlay:
         self.paused = False    # v1.1 视频暂停：字幕生成同步暂停，框上显示指示
         self.pause_reason = ""
         self._chunk_timer = None  # v1.1 短句逐条显示定时器
+        self.current_cue_id = None    # v1.4.0 当前字幕段稳定 ID
+        self.current_revision = 0     # v1.4.0 当前修订号（只增不减）
         self._show_gen = 0        # v1.2.3 显示代次：旧定时器回调作废，防旧句重现
         self.on_geometry_change = on_geometry_change
         self.win = tk.Toplevel(parent)
@@ -228,12 +230,40 @@ class SubtitleOverlay:
                 pass
             self._chunk_timer = None
 
-    def show(self, zh, src="", src_lang=None, interim=False):
+    def _stale(self, cue_id, revision):
+        """v1.4.0 迟到/过期修订拒绝：同段修订号不大于当前已显示的，
+        或更旧段在新段之后到达，都不刷屏（防闪烁回跳）。"""
+        if cue_id is None or revision is None:
+            return False
+        if cue_id == self.current_cue_id:
+            return revision <= self.current_revision
+        try:
+            new_seg = int(str(cue_id).split(":")[0])
+            cur_seg = int(str(self.current_cue_id).split(":")[0])
+        except Exception:
+            return False
+        return new_seg < cur_seg
+
+    def show(self, zh, src="", src_lang=None, interim=False,
+             cue_id=None, revision=None):
         def _set():
+            if self._stale(cue_id, revision):
+                return
             if (zh, src, interim) == (self.zh_text, self.src_text, self.interim):
+                if cue_id is not None:
+                    self.current_cue_id = cue_id
+                    self.current_revision = max(self.current_revision,
+                                                revision or 0)
                 return  # 与当前显示完全相同，不重复刷
-            self._show_gen += 1
-            self._cancel_chunks()
+            same_cue = cue_id is not None and cue_id == self.current_cue_id
+            if cue_id is not None:
+                self.current_cue_id = cue_id
+                self.current_revision = revision or 0
+            if not same_cue:
+                # 新段才打断短句队列；同段原位修订（改字/改标点）
+                # 只换文本重绘，已显示行保留不重排
+                self._show_gen += 1
+                self._cancel_chunks()
             self.zh_text = zh
             self.last_display_at = time.time()
             self.last_display_text = zh
@@ -246,7 +276,8 @@ class SubtitleOverlay:
         except Exception:
             pass
 
-    def show_chunks(self, chunks, src_lang=None):
+    def show_chunks(self, chunks, src_lang=None, cue_id=None,
+                    revision=None):
         """短句模式：多条短字幕逐条显示，每条停留够读完再出下一条；
         新字幕到来打断旧队列。每条约15-20字，最多两行。"""
         from realtime import display_seconds
@@ -272,6 +303,11 @@ class SubtitleOverlay:
             else:
                 self._chunk_timer = None
         def _start():
+            if self._stale(cue_id, revision):
+                return
+            if cue_id is not None:
+                self.current_cue_id = cue_id
+                self.current_revision = revision or 0
             self._show_gen += 1
             gen[0] = self._show_gen
             self._cancel_chunks()

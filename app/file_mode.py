@@ -6,11 +6,11 @@
 import os, subprocess
 
 from asr_engine import transcribe_file_srt, transcribe_file_sherpa
-from config import APP_DIR
+from config import APP_DIR, bundled_path
 
 
 def _ffmpeg():
-    p = os.path.join(APP_DIR, "ffmpeg.exe")
+    p = bundled_path("ffmpeg.exe")
     return p if os.path.exists(p) else "ffmpeg"
 
 

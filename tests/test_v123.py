@@ -96,8 +96,8 @@ class TestTaskbarIcon(unittest.TestCase):
 
     def test_installer_shortcut_aumid(self):
         src = open(os.path.join(
-            ROOT, "installer-src-v123", "installer", "main.go")).read()
-        self.assertIn('appVersion = "1.2.3"', src)
+            ROOT, "installer-src", "installer", "main.go")).read()
+        self.assertIn('const appVersion = "', src)  # 版本随发布更新
         self.assertIn("System.AppUserModel.ID", src)
         self.assertIn("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3", src)
         self.assertIn("SHGetPropertyStoreFromParsingName", src)
@@ -106,7 +106,7 @@ class TestTaskbarIcon(unittest.TestCase):
 
     def test_launcher_aumid(self):
         src = open(os.path.join(
-            ROOT, "installer-src-v123", "launcher", "main.go")).read()
+            ROOT, "installer-src", "launcher", "main.go")).read()
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", src)
         self.assertIn("Vencent.RealtimeSubtitle.App.1", src)
 

@@ -64,7 +64,7 @@ class App:
         self.latency_recorder = LatencyRecorder()  # v1.3.3 延迟记录
         self._asr_spec = None
         # 内置启功风格书法字体私有加载（不装系统），下拉里可选
-        load_bundled_fonts(os.path.join(cfgmod.APP_DIR, "fonts"))
+        load_bundled_fonts(os.path.join(cfgmod.RESOURCE_DIR, "fonts"))
         root.title(f"{APP_NAME} v{APP_VERSION}")
         root.geometry("680x800")
         # v1.2.3 任务栏图标强修复：iconbitmap + 多尺寸 PNG iconphoto 双保险。
@@ -73,7 +73,7 @@ class App:
         self._icon_images = []
         try:
             for size in (16, 24, 32, 48, 64, 128, 256):
-                p = os.path.join(cfgmod.APP_DIR, "icons", f"app-{size}.png")
+                p = os.path.join(cfgmod.RESOURCE_DIR, "icons", f"app-{size}.png")
                 if os.path.exists(p):
                     self._icon_images.append(tk.PhotoImage(file=p))
             if self._icon_images:
@@ -81,10 +81,10 @@ class App:
         except Exception:
             pass
         try:
-            root.iconbitmap(default=os.path.join(cfgmod.APP_DIR, "app.ico"))
+            root.iconbitmap(default=os.path.join(cfgmod.RESOURCE_DIR, "app.ico"))
         except Exception:
             try:
-                root.iconbitmap(os.path.join(cfgmod.APP_DIR, "app.ico"))
+                root.iconbitmap(os.path.join(cfgmod.RESOURCE_DIR, "app.ico"))
             except Exception:
                 pass
         nb = ttk.Notebook(root)
@@ -220,6 +220,33 @@ class App:
         ttk.Label(f, text="选「跟随系统默认」时插拔耳机自动切换，不用重启软件；"
                           "手动选音箱/耳机则固定抓该设备。蓝牙耳机通话模式音质较差属正常。",
                   wraplength=600).pack(**pad)
+        # v1.4.0 单应用采集：只抓某个应用的声音（Windows 进程回环）
+        row = ttk.Frame(f); row.pack(fill="x", padx=10, pady=2)
+        ttk.Label(row, text="采集方式：").pack(side="left")
+        self._audio_modes = {"全系统声音（默认）": "system",
+                             "只抓单个应用（其他声音不进字幕）": "process"}
+        self.audio_mode_var = tk.StringVar(value={
+            v: k for k, v in self._audio_modes.items()}.get(
+                self.cfg.get("audio_source_mode", "system"),
+                "全系统声音（默认）"))
+        ttk.Combobox(row, textvariable=self.audio_mode_var,
+                     state="readonly", width=36,
+                     values=list(self._audio_modes)).pack(side="left")
+        row = ttk.Frame(f); row.pack(fill="x", padx=10, pady=2)
+        ttk.Label(row, text="目标应用：").pack(side="left")
+        self.audio_process_var = tk.StringVar(
+            value=self.cfg.get("audio_process", ""))
+        self.process_combo = ttk.Combobox(
+            row, textvariable=self.audio_process_var, width=44,
+            values=[self.cfg["audio_process"]] if self.cfg.get(
+                "audio_process") else [])
+        self.process_combo.pack(side="left")
+        ttk.Button(row, text="刷新应用列表",
+                   command=self._refresh_processes).pack(side="left", padx=4)
+        ttk.Label(f, text="选「只抓单个应用」后从列表选播放器/浏览器（先打开该应用再刷新）；"
+                          "只抓它的声音，游戏/提示音不干扰。需 Windows 10 2004+，"
+                          "抓不到会自动改抓全系统并在状态栏明示。",
+                  wraplength=600).pack(**pad)
         ttk.Separator(f).pack(fill="x", pady=8)
         ttk.Label(f, text="识别模型（选哪个用哪个，首次使用自动下载）",
                   font=("Microsoft YaHei", 11, "bold")).pack(**pad)
@@ -325,6 +352,14 @@ class App:
             value=bool(self.cfg.get("short_sentence_mode", True)))
         ttk.Checkbutton(f, text="短句模式：短句频繁出（每条约15-20字、最多两行，逐条停留够读完；翻译仍带上下文）",
                         variable=self.short_mode_var).pack(anchor="w", padx=16)
+        self.semantic_commit_var = tk.BooleanVar(
+            value=bool(self.cfg.get("semantic_commit", True)))
+        ttk.Checkbutton(f, text="语义定稿：长句不等停顿，句末稳定就先出字幕（减少长句积压，推荐）",
+                        variable=self.semantic_commit_var).pack(anchor="w", padx=16)
+        self.ja_furigana_var = tk.BooleanVar(
+            value=bool(self.cfg.get("ja_furigana", False)))
+        ttk.Checkbutton(f, text="日语振假名：原文对照行汉字后加假名读音，如 明日（あした）（学日语用）",
+                        variable=self.ja_furigana_var).pack(anchor="w", padx=16)
         row = ttk.Frame(f); row.pack(fill="x", padx=10, pady=2)
         ttk.Label(row, text="每句最长（秒）：").pack(side="left")
         self.chunk_max_var = tk.DoubleVar(
@@ -695,6 +730,28 @@ class App:
             self.root.after(0, done)
         threading.Thread(target=run, daemon=True).start()
 
+    def _refresh_processes(self):
+        def run():
+            try:
+                from process_capture import list_window_processes
+                procs = list_window_processes()
+            except Exception as e:
+                self.status(f"⚠ 读取应用列表失败：{e}")
+                return
+            labels, seen = [], set()
+            for proc in procs:
+                label = proc["exe"] + (f" — {proc['title'][:40]}"
+                                       if proc.get("title") else "")
+                if proc["exe"] not in seen:
+                    seen.add(proc["exe"])
+                    labels.append(label)
+            def done():
+                self.process_combo["values"] = labels
+                self.status(f"找到 {len(labels)} 个应用，选一个后保存设置；"
+                            "列表里没有就先打开该应用再刷新")
+            self.root.after(0, done)
+        threading.Thread(target=run, daemon=True).start()
+
     def _pick_model(self, var, types):
         p = filedialog.askopenfilename(filetypes=types + [("所有文件", "*.*")])
         if p:
@@ -753,6 +810,11 @@ class App:
             "audio_device": ("" if self.audio_device_var.get() == self.FOLLOW_LABEL
                              else self.audio_device_var.get()
                              .replace("（系统默认）", "").strip()),
+            "audio_source_mode": self._audio_modes.get(
+                self.audio_mode_var.get(), "system"),
+            "audio_process": self.audio_process_var.get().split(" — ")[0].strip(),
+            "semantic_commit": self.semantic_commit_var.get(),
+            "ja_furigana": self.ja_furigana_var.get(),
         })
         return self.cfg
 
@@ -1016,7 +1078,15 @@ class App:
                           latency_recorder=self.latency_recorder,
                           asr_model_label=(self._asr_spec or {}).get(
                               "id", "?"),
-                          translation_cfg=dict(self.cfg))
+                          translation_cfg=dict(self.cfg),
+                          audio_process=(self.cfg.get("audio_process", "")
+                                         if self.cfg.get(
+                                             "audio_source_mode") == "process"
+                                         else ""),
+                          semantic_commit=bool(
+                              self.cfg.get("semantic_commit", True)),
+                          ja_furigana=bool(
+                              self.cfg.get("ja_furigana", False)))
                       session.start()
                       self.session = session
                       pending = getattr(self, "_pending_anchor", None)

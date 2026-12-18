@@ -11,9 +11,38 @@
 翻译：ollama（优先）/ bundled / custom_gguf / local_api / online。
 自定义路径失效时自动回退默认并在界面提示，不崩溃。
 """
-import json, os
+import json, os, sys
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def _app_dir():
+    """数据目录（config/models/外部程序）：单文件 exe（PyInstaller
+    frozen）时为 exe 所在目录，源码运行时为 app/ 目录。绝不能用
+    frozen 时的临时解压目录，否则配置和模型每次启动都丢。"""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _resource_dir():
+    """只读资源目录（fonts/icons）：frozen 时在解压目录 _MEIPASS。"""
+    if getattr(sys, "frozen", False):
+        return getattr(sys, "_MEIPASS", _app_dir())
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+APP_DIR = _app_dir()
+RESOURCE_DIR = _resource_dir()
+
+
+def bundled_path(*parts):
+    """外部程序/资源路径：优先 exe 旁（用户可替换 whisper/llama/ffmpeg），
+    其次单文件解压目录（打包内置资源）。返回第一个存在的路径，
+    都不存在时返回 exe 旁路径（报错信息指向用户该放的位置）。"""
+    beside = os.path.join(APP_DIR, *parts)
+    if os.path.exists(beside):
+        return beside
+    inside = os.path.join(RESOURCE_DIR, *parts)
+    return inside if os.path.exists(inside) else beside
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 MODELS_DIR = os.path.join(APP_DIR, "models")
 
@@ -164,6 +193,11 @@ DEFAULTS = {
     "pause_link_subtitles": True,  # v1.1 暂停时同步暂停字幕生成（默认开）
     "short_sentence_mode": True,   # v1.1 短句模式：短句频繁出（默认开）
     "chunk_max_s": 4.0,            # 短句模式每句最长语音秒数（2-8）
+    # v1.4.0 单应用采集：system=全系统回环（默认）/ process=只抓某应用
+    "audio_source_mode": "system",
+    "audio_process": "",           # 目标应用 exe 名（如 potplayer.exe）
+    "semantic_commit": True,       # v1.4.0 语义定稿：句末稳定即定稿不等静音
+    "ja_furigana": False,          # v1.4.0 日语原文振假名标注（默认关）
 }
 
 
@@ -194,6 +228,10 @@ def load():
         cfg["chunk_max_s"] = min(8.0, max(2.0, float(cfg["chunk_max_s"])))
     except Exception:
         cfg["chunk_max_s"] = 4.0
+    if cfg.get("audio_source_mode") not in ("system", "process"):
+        cfg["audio_source_mode"] = "system"
+    cfg["semantic_commit"] = bool(cfg.get("semantic_commit", True))
+    cfg["ja_furigana"] = bool(cfg.get("ja_furigana", False))
     return cfg
 
 

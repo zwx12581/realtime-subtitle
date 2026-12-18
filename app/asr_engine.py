@@ -10,7 +10,7 @@ import io, json, os, re, subprocess, time, urllib.request, uuid, wave
 
 import numpy as np
 
-from config import APP_DIR
+from config import APP_DIR, bundled_path
 
 # v1.3.6 静音/噪声标记过滤：Fun-ASR 静音段输出 /sil，SenseVoice 静音段
 # 可能只输出句号「。」并被翻译模型幻觉成整句。标记与纯标点一律清掉，
@@ -46,7 +46,7 @@ def is_silence_marker(text):
     """原文是否为静音/噪声标记或纯标点（无实际语音内容）。"""
     return bool((text or "").strip()) and not clean_asr_text(text)
 
-WHISPER_DIR = os.path.join(APP_DIR, "whisper")
+WHISPER_DIR = bundled_path("whisper")  # exe 旁优先，可替换自编译版
 
 
 def _exe(name):

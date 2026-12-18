@@ -1,0 +1,93 @@
+name: Build single-file exe
+
+# 单文件自动构建（v1.4.0）：打 tag v* 自动构建并发布 Release 单个 exe，
+# 消灭旧版 8 卷合并。手动触发只构建并上传 Actions 产物，不发 Release。
+# Python 与全部依赖锁版本（packaging/requirements-build.txt），
+# 防构建环境漂移导致杀软误报波动。
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+          cache: pip
+          cache-dependency-path: packaging/requirements-build.txt
+
+      - name: Install locked build dependencies
+        run: |
+          python -m pip install --upgrade pip==24.3.1
+          pip install -r packaging/requirements-build.txt
+
+      - name: Run tests
+        shell: pwsh
+        run: |
+          $failed = @()
+          Get-ChildItem tests/test_*.py | ForEach-Object {
+            Write-Host "== $($_.Name)"
+            python $_.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Error "Failed tests: $($failed -join ', ')"
+            exit 1
+          }
+
+      - name: Generate icon from bundled PNGs
+        run: |
+          python -c "from PIL import Image; imgs=[Image.open(f'app/icons/app-{s}.png') for s in (16,24,32,48,64,128,256)]; imgs[-1].save('packaging/app.ico', sizes=[(i.width,i.height) for i in imgs])"
+
+      - name: Build single-file exe (PyInstaller, no UPX)
+        run: pyinstaller packaging/RealtimeSubtitle.spec --noconfirm --distpath dist --workpath build
+
+      - name: Smoke check + checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/RealtimeSubtitle-*-win64.exe | Select-Object -First 1
+          if (-not $exe) { Write-Error "exe not produced"; exit 1 }
+          Write-Host "Built: $($exe.Name) $([math]::Round($exe.Length/1MB,1)) MB"
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($exe.Name)" | Out-File -Encoding ascii "dist/$($exe.BaseName).sha256.txt"
+          Write-Host "SHA256: $hash"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RealtimeSubtitle-win64
+          path: |
+            dist/RealtimeSubtitle-*-win64.exe
+            dist/*.sha256.txt
+          if-no-files-found: error
+
+      - name: Publish Release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $notes = @"
+          ## 下载
+          单个 exe，下载双击即用，不用合并分卷。SHA256 校验值见同名 .sha256.txt。
+
+          首次运行按提示下载识别模型（存 exe 旁 models/ 文件夹）；翻译推荐本机 Ollama。
+          Whisper / 内置 llama 翻译 / ffmpeg 需把外部程序放 exe 旁 whisper/、llama/、ffmpeg.exe（与旧版相同）；SenseVoice / Fun-ASR-Nano / Parakeet 引擎已内置。
+
+          ## v1.4.0 更新
+          - 单文件自动构建：GitHub Actions PyInstaller 单 exe，锁版本、关 UPX、带版本信息，降杀软误报
+          - 语义定稿：长句不等停顿，句末连续两次稳定且后面已有下一句就先定稿出字幕，减少长句积压
+          - 防闪烁原位修订：字幕段稳定 ID + 修订号，已显示行原位修订，句号变逗号只改标点不合并，迟到/过期结果拒绝
+          - 单应用音频采集：设置里选「只抓单个应用」，只抓所选播放器/浏览器声音（Windows 10 2004+ 进程回环），抓不到自动降级全系统并明示；全系统回环仍为默认
+          - 日语振假名可选开关：原文对照行汉字后加假名读音，如 明日（あした）
+          "@
+          gh release create $tag dist/RealtimeSubtitle-*-win64.exe dist/*.sha256.txt --title "Realtime Subtitle $tag" --notes $notes
