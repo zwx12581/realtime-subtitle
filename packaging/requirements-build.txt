@@ -2,7 +2,7 @@
 pyinstaller==6.11.1
 pillow==11.0.0
 numpy==1.26.4
-pyaudiowpatch==0.2.12
+pyaudiowpatch==0.2.12.9
 sherpa-onnx==2.0.4
 winsdk==1.0.0b10
 soundcard==0.4.6
