@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as td:
             info = tarfile.TarInfo(name); info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
     dest = os.path.join(td, "models", "funasr-nano")
-    download_archive(["file://" + tar_path], progress=None, prefix="pkg/",
+    download_archive([__import__("pathlib").Path(tar_path).as_uri()], progress=None, prefix="pkg/",
                      dest_dir=dest, skip=("test_wavs/",))
     check("prefix extract", os.path.isfile(os.path.join(dest, "encoder.int8.onnx"))
           and os.path.isfile(os.path.join(dest, "Qwen3-0.6B", "tokenizer.json"))
