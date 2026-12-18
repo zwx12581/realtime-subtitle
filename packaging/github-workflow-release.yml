@@ -69,13 +69,13 @@ jobs:
             dist/*.sha256.txt
           if-no-files-found: error
 
-      - name: Publish Release (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish Release (tag push, or manual run attaches to existing release)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $version = (Get-Content app/VERSION.txt).Trim()
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v$version" }
           $notes = @"
           ## 下载
           单个 exe，下载双击即用，不用合并分卷。SHA256 校验值见同名 .sha256.txt。
@@ -90,4 +90,9 @@ jobs:
           - 单应用音频采集：设置里选「只抓单个应用」，只抓所选播放器/浏览器声音（Windows 10 2004+ 进程回环），抓不到自动降级全系统并明示；全系统回环仍为默认
           - 日语振假名可选开关：原文对照行汉字后加假名读音，如 明日（あした）
           "@
-          gh release create $tag dist/RealtimeSubtitle-*-win64.exe dist/*.sha256.txt --title "Realtime Subtitle $tag" --notes $notes
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist/RealtimeSubtitle-*-win64.exe dist/*.sha256.txt --clobber
+          } else {
+            gh release create $tag dist/RealtimeSubtitle-*-win64.exe dist/*.sha256.txt --title "Realtime Subtitle $tag" --notes $notes
+          }

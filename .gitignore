@@ -12,3 +12,4 @@ models/
 *.gguf
 dist/
 build*/
+app.ico
